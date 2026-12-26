@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { catchError, map, of, tap } from 'rxjs';
+import { catchError, map, of, switchMap, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { LoginPayload, SignupPayload } from '../models/khata.models';
 import { KhataStateService } from './khata-state.service';
@@ -12,6 +12,14 @@ export interface BackendApiResponse<T> {
   message: string;
   data: T;
   timestamp: string;
+}
+
+export interface UserProfileDto {
+  shopName: string;
+  ownerName: string;
+  phoneNumber: string;
+  email: string;
+  location: string;
 }
 
 export interface AuthSession {
@@ -42,11 +50,15 @@ export class AuthService {
             token,
           });
         }),
-        map((res) => ({
-          ok: true as const,
-          mode: 'backend' as const,
-          message: res?.message ?? 'User Login Successfully',
-        })),
+        switchMap((res) =>
+          this.getProfile().pipe(
+            map(() => ({
+              ok: true as const,
+              mode: 'backend' as const,
+              message: res?.message ?? 'User Login Successfully',
+            }))
+          )
+        ),
         catchError((err: HttpErrorResponse) =>
           of({
             ok: false as const,
@@ -86,6 +98,114 @@ export class AuthService {
       );
   }
 
+  getProfile() {
+    const headers = this.authHeaders();
+    if (!headers) {
+      return of({
+        ok: false as const,
+        message: 'Not signed in with a backend account.',
+        profile: null,
+      });
+    }
+
+    return this.http
+      .get<BackendApiResponse<UserProfileDto>>(`${this.apiBaseUrl}/auth/get_profile`, { headers })
+      .pipe(
+        tap((res) => {
+          const p = res?.data;
+          if (p) {
+            this.khataState.updateProfile({
+              shopName: p.shopName,
+              ownerName: p.ownerName,
+              phoneNumber: p.phoneNumber,
+              email: p.email,
+              location: p.location,
+              verified: true,
+            });
+          }
+        }),
+        map((res) => ({
+          ok: true as const,
+          message: res?.message ?? 'Profile loaded',
+          profile: res?.data ?? null,
+        })),
+        catchError((err: HttpErrorResponse) =>
+          of({
+            ok: false as const,
+            message: this.extractErrorMessage(err, 'Failed to load profile from backend.'),
+            profile: null,
+          })
+        )
+      );
+  }
+
+  updateProfile(payload: SignupPayload) {
+    const headers = this.authHeaders();
+    if (!headers) {
+      this.khataState.updateProfile({
+        shopName: payload.shopName,
+        ownerName: payload.ownerName,
+        phoneNumber: payload.phoneNumber,
+        email: payload.email,
+        location: payload.location,
+        verified: true,
+      });
+      return of({ ok: true as const, message: 'Local demo profile updated.' });
+    }
+
+    return this.http
+      .patch<BackendApiResponse<string>>(`${this.apiBaseUrl}/auth/update_profile`, payload, { headers })
+      .pipe(
+        tap(() => {
+          this.khataState.updateProfile({
+            shopName: payload.shopName,
+            ownerName: payload.ownerName,
+            phoneNumber: payload.phoneNumber,
+            email: payload.email,
+            location: payload.location,
+            verified: true,
+          });
+          const current = this.session();
+          this.setSession({ ...current, email: payload.email });
+        }),
+        map((res) => ({
+          ok: true as const,
+          message: res?.message ?? 'Updated profile successfully',
+        })),
+        catchError((err: HttpErrorResponse) =>
+          of({
+            ok: false as const,
+            message: this.extractErrorMessage(err, 'Failed to update profile.'),
+          })
+        )
+      );
+  }
+
+  updatePassword(payload: { password: string; confirmPassword: string }) {
+    const headers = this.authHeaders();
+    if (!headers) {
+      return of({
+        ok: false as const,
+        message: 'Sign in with your backend account to update your password.',
+      });
+    }
+
+    return this.http
+      .put<BackendApiResponse<string>>(`${this.apiBaseUrl}/auth/update_password`, payload, { headers })
+      .pipe(
+        map((res) => ({
+          ok: true as const,
+          message: res?.message ?? 'Updated password successfully',
+        })),
+        catchError((err: HttpErrorResponse) =>
+          of({
+            ok: false as const,
+            message: this.extractErrorMessage(err, 'Failed to update password.'),
+          })
+        )
+      );
+  }
+
   enterDemoMode(customProfile?: Partial<SignupPayload>): void {
     if (customProfile) {
       const current = this.khataState.profile();
@@ -106,9 +226,8 @@ export class AuthService {
   }
 
   signOut(): void {
-    const current = this.session();
-    if (current.mode === 'backend' && current.token) {
-      const headers = new HttpHeaders({ Authorization: `Bearer ${current.token}` });
+    const headers = this.authHeaders();
+    if (headers) {
       this.http
         .get<BackendApiResponse<string>>(`${this.apiBaseUrl}/auth/logout`, { headers })
         .pipe(catchError(() => of(null)))
@@ -119,6 +238,14 @@ export class AuthService {
       mode: 'demo',
       email: '',
     });
+  }
+
+  private authHeaders(): HttpHeaders | null {
+    const current = this.session();
+    if (current.mode !== 'backend' || !current.token) {
+      return null;
+    }
+    return new HttpHeaders({ Authorization: `Bearer ${current.token}` });
   }
 
   private extractErrorMessage(err: HttpErrorResponse, fallback: string): string {

@@ -123,12 +123,22 @@ export class AuthService {
 
   private extractErrorMessage(err: HttpErrorResponse, fallback: string): string {
     if (err.status === 0) {
-      return `Cannot reach backend at ${this.apiBaseUrl}. Ensure Spring Boot is running or use Demo Khata mode.`;
+      return `Cannot reach backend at ${this.apiBaseUrl}. Ensure the backend is running or use Demo Khata mode.`;
     }
     const body = err.error;
     if (typeof body === 'string' && body.trim()) return body;
     if (body && typeof body === 'object') {
+      if (Array.isArray(body.errors) && body.errors.length > 0) {
+        const details = body.errors
+          .map((e: { defaultMessage?: string; message?: string }) => e.defaultMessage || e.message)
+          .filter(Boolean)
+          .join(' • ');
+        if (details) return details;
+      }
       if (typeof body.message === 'string' && body.message.trim()) return body.message;
+      if (err.status === 400) {
+        return 'Validation failed (400 Bad Request). Check email format, 10-digit phone (e.g. +977 9841000100), and password (8-64 chars with uppercase, lowercase, number, and @$!%*?&).';
+      }
       if (typeof body.error === 'string' && body.error.trim()) return body.error;
     }
     return fallback;

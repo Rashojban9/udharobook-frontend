@@ -292,8 +292,22 @@ export class AuthComponent {
 
   submitLogin(): void {
     this.errorMsg.set('');
+    const email = this.loginEmail.trim();
+    const password = this.loginPassword;
+
+    if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
+      this.errorMsg.set('Please enter a valid email address.');
+      return;
+    }
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,64}$/.test(password)) {
+      this.errorMsg.set(
+        'Password must be 8-64 characters and include uppercase, lowercase, a number, and only @$!%*?& special characters.'
+      );
+      return;
+    }
+
     this.loading.set(true);
-    this.auth.login({ email: this.loginEmail, password: this.loginPassword }).subscribe((res) => {
+    this.auth.login({ email, password }).subscribe((res) => {
       this.loading.set(false);
       if (res.ok) {
         this.router.navigate(['/dashboard']);
@@ -306,22 +320,49 @@ export class AuthComponent {
   submitSignup(): void {
     this.errorMsg.set('');
     this.successMsg.set('');
+
+    const shopName = this.shopName.trim();
+    const ownerName = this.ownerName.trim();
+    const phoneNumber = this.phoneNumber.trim();
+    const location = this.location.trim();
+    const email = this.signupEmail.trim();
+    const password = this.signupPassword;
+
+    if (!shopName || !ownerName || !location) {
+      this.errorMsg.set('Shop name, owner name, and location are required.');
+      return;
+    }
+    if (!/^(\+\d{1,3}[- ]?)?\d{10}$/.test(phoneNumber)) {
+      this.errorMsg.set('Phone number must be 10 digits with optional country code (e.g. +977 9841000100 or 9841000100).');
+      return;
+    }
+    if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
+      this.errorMsg.set('Please enter a valid email address.');
+      return;
+    }
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,64}$/.test(password)) {
+      this.errorMsg.set(
+        'Password must be 8-64 characters and include uppercase, lowercase, a number, and only @$!%*?& special characters.'
+      );
+      return;
+    }
+
     this.loading.set(true);
     this.auth
       .signup({
-        shopName: this.shopName,
-        ownerName: this.ownerName,
-        phoneNumber: this.phoneNumber,
-        location: this.location,
-        email: this.signupEmail,
-        password: this.signupPassword,
+        shopName,
+        ownerName,
+        phoneNumber,
+        location,
+        email,
+        password,
       })
       .subscribe((res) => {
         this.loading.set(false);
         if (res.ok) {
           this.successMsg.set('Account created! Please sign in.');
           this.mode.set('login');
-          this.loginEmail = this.signupEmail;
+          this.loginEmail = email;
         } else {
           this.errorMsg.set(res.message);
         }

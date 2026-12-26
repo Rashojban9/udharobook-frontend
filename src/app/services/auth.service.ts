@@ -132,7 +132,11 @@ export class AuthService {
         catchError((err: HttpErrorResponse) =>
           of({
             ok: false as const,
-            message: this.extractErrorMessage(err, 'Failed to load profile from backend.'),
+            message: this.extractErrorMessage(
+              err,
+              'Failed to load profile from backend.',
+              true
+            ),
             profile: null,
           })
         )
@@ -175,7 +179,7 @@ export class AuthService {
         catchError((err: HttpErrorResponse) =>
           of({
             ok: false as const,
-            message: this.extractErrorMessage(err, 'Failed to update profile.'),
+            message: this.extractErrorMessage(err, 'Failed to update profile.', true),
           })
         )
       );
@@ -200,7 +204,7 @@ export class AuthService {
         catchError((err: HttpErrorResponse) =>
           of({
             ok: false as const,
-            message: this.extractErrorMessage(err, 'Failed to update password.'),
+            message: this.extractErrorMessage(err, 'Failed to update password.', true),
           })
         )
       );
@@ -248,8 +252,15 @@ export class AuthService {
     return new HttpHeaders({ Authorization: `Bearer ${current.token}` });
   }
 
-  private extractErrorMessage(err: HttpErrorResponse, fallback: string): string {
+  private extractErrorMessage(
+    err: HttpErrorResponse,
+    fallback: string,
+    isAuthenticatedEndpoint = false
+  ): string {
     if (err.status === 0) {
+      if (isAuthenticatedEndpoint) {
+        return `Request blocked or unauthorized at ${this.apiBaseUrl} (status 0: backend returned 401/error without CORS headers or is unreachable).`;
+      }
       return `Cannot reach backend at ${this.apiBaseUrl}. Ensure the backend is running or use Demo Khata mode.`;
     }
     const body = err.error;

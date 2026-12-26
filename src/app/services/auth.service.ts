@@ -1,11 +1,18 @@
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { catchError, map, of, tap } from 'rxjs';
+import { environment } from '../../environments/environment';
 import { LoginPayload, SignupPayload } from '../models/khata.models';
 import { KhataStateService } from './khata-state.service';
 
 const AUTH_STORAGE_KEY = 'udharobook_auth_session_v1';
-const API_BASE_URL = 'http://localhost:8080/api';
+
+export interface BackendApiResponse<T> {
+  status: number;
+  message: string;
+  data: T;
+  timestamp: string;
+}
 
 export interface AuthSession {
   authenticated: boolean;
@@ -18,14 +25,16 @@ export interface AuthSession {
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly khataState = inject(KhataStateService);
+  private readonly apiBaseUrl = environment.apiBaseUrl.replace(/\/+$/, '');
 
   readonly session = signal<AuthSession>(this.loadSession());
 
   login(payload: LoginPayload) {
     return this.http
-      .post(`${API_BASE_URL}/public/login`, payload, { responseType: 'text' })
+      .post<BackendApiResponse<string>>(`${this.apiBaseUrl}/public/login`, payload)
       .pipe(
-        tap((token) => {
+        tap((res) => {
+          const token = res?.data ?? '';
           this.setSession({
             authenticated: true,
             mode: 'backend',
@@ -33,13 +42,16 @@ export class AuthService {
             token,
           });
         }),
-        map(() => ({ ok: true as const, mode: 'backend' as const })),
-        catchError(() =>
+        map((res) => ({
+          ok: true as const,
+          mode: 'backend' as const,
+          message: res?.message ?? 'User Login Successfully',
+        })),
+        catchError((err: HttpErrorResponse) =>
           of({
             ok: false as const,
             mode: 'error' as const,
-            message:
-              'Backend API unreachable or no login controller exposed yet. You can continue in Demo Khata mode.',
+            message: this.extractErrorMessage(err, 'Login failed. Check your credentials or backend server.'),
           })
         )
       );
@@ -47,7 +59,7 @@ export class AuthService {
 
   signup(payload: SignupPayload) {
     return this.http
-      .post(`${API_BASE_URL}/public/signup`, payload, { responseType: 'text' })
+      .post<BackendApiResponse<string>>(`${this.apiBaseUrl}/public/register`, payload)
       .pipe(
         tap(() => {
           this.khataState.updateProfile({
@@ -59,13 +71,16 @@ export class AuthService {
             verified: true,
           });
         }),
-        map(() => ({ ok: true as const, mode: 'backend' as const })),
-        catchError(() =>
+        map((res) => ({
+          ok: true as const,
+          mode: 'backend' as const,
+          message: res?.message ?? 'User created Successfully',
+        })),
+        catchError((err: HttpErrorResponse) =>
           of({
             ok: false as const,
             mode: 'error' as const,
-            message:
-              'Backend API unreachable or no signup controller exposed yet. You can still create your local Khata profile in Demo mode.',
+            message: this.extractErrorMessage(err, 'Registration failed. Please check your details or backend server.'),
           })
         )
       );
@@ -94,7 +109,8 @@ export class AuthService {
     const current = this.session();
     if (current.mode === 'backend' && current.token) {
       const headers = new HttpHeaders({ Authorization: `Bearer ${current.token}` });
-      this.http.post(`${API_BASE_URL}/public/logout`, {}, { headers, responseType: 'text' })
+      this.http
+        .get<BackendApiResponse<string>>(`${this.apiBaseUrl}/auth/logout`, { headers })
         .pipe(catchError(() => of(null)))
         .subscribe();
     }
@@ -103,6 +119,19 @@ export class AuthService {
       mode: 'demo',
       email: '',
     });
+  }
+
+  private extractErrorMessage(err: HttpErrorResponse, fallback: string): string {
+    if (err.status === 0) {
+      return `Cannot reach backend at ${this.apiBaseUrl}. Ensure Spring Boot is running or use Demo Khata mode.`;
+    }
+    const body = err.error;
+    if (typeof body === 'string' && body.trim()) return body;
+    if (body && typeof body === 'object') {
+      if (typeof body.message === 'string' && body.message.trim()) return body.message;
+      if (typeof body.error === 'string' && body.error.trim()) return body.error;
+    }
+    return fallback;
   }
 
   private setSession(session: AuthSession): void {

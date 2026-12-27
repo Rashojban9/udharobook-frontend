@@ -11,7 +11,10 @@ import { AuthService } from './services/auth.service';
 const authGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  return auth.session().authenticated ? true : router.createUrlTree(['/login']);
+  const session = auth.session();
+  const isValid =
+    session.authenticated && (session.mode !== 'backend' || Boolean(session.token));
+  return isValid ? true : router.createUrlTree(['/login']);
 };
 
 export const routes: Routes = [

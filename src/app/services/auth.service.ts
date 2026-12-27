@@ -300,11 +300,10 @@ export class AuthService {
     } catch {
       // Fallback
     }
-    // Default into authenticated demo session so dashboard loads immediately
     return {
-      authenticated: true,
+      authenticated: false,
       mode: 'demo',
-      email: 'suman@shresthakirana.com',
+      email: '',
     };
   }
 }
